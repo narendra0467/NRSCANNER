@@ -9,15 +9,125 @@ Every report also says **how far it can be relied on**: the figures are compared
 official filings, the score is shown as a range rather than a single number, and every call is written
 into a track record that grades itself against what the share price did next.
 
-## Run it
+## Open the scanner — and put it on your desktop
+
+> **Asking an AI agent to do it?** Say: *"Read README.md in this folder and open the scanner."*
+> The steps below are written so that an agent can follow them exactly, on macOS, Windows or Linux, from
+> wherever the repository was cloned.
+
+### First time on a computer
+
+You need an internet connection. Nothing needs administrator rights.
+
+**0. Get the code** (skip this if you already have the folder):
 
 ```bash
-cd NRSTOCKSCANNER        # the project folder
-uv run nrscan            # starts the dashboard and opens http://localhost:8000
+git clone -b nrscanner https://github.com/narendra0467/stock_scanner.git NRSTOCKSCANNER
+cd NRSTOCKSCANNER
 ```
+
+The scanner lives on the `nrscanner` branch. The repository's `main` branch is an older, different project.
+
+Run every command below **inside that folder**: the one that holds `pyproject.toml` and `src/nrscanner`.
+
+**1. Make sure `uv` is installed.** It installs the right Python and the scanner's packages. Check with
+`uv --version`. If that fails, install it, then open a new terminal and come back to the folder:
+
+| System | Install uv |
+|---|---|
+| macOS, Linux | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| Windows (PowerShell) | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+
+On macOS and Linux it lands in `~/.local/bin/uv`; use that full path if a new terminal still cannot find it.
+
+**2. Install the scanner:**
+
+```bash
+uv sync
+```
+
+This downloads Python 3.12 and the packages the first time (about a minute), into a `.venv` folder inside
+the repository.
+
+**3. Put the shortcut on the desktop:**
+
+```bash
+uv run nrscan shortcut
+```
+
+It prints `Made:` and where the shortcut went. The shortcut points at **this** folder, wherever it is.
+
+**4. Open the scanner:**
+
+```bash
+uv run nrscan open
+```
+
+This starts the scanner in the background and opens <http://localhost:8000> in the browser. It is done when
+the browser shows the scanner's search box. (An agent can check with
+`curl -s http://127.0.0.1:8000/api/health`, which answers `{"status":"ok",...}`.)
+
+### Every day after that
+
+Double-click **NR Stock Scanner** on the desktop, or search for it (Cmd+Space on a Mac, the Start menu on
+Windows, the app launcher on Linux). If the scanner is not running, the shortcut starts it and opens the page
+a few seconds later. If it is already running, the page opens at once. The scanner keeps running quietly
+after you close the browser, until you stop it or restart the computer.
 
 Then search `AMD`, `SHOP.TO`, `RY`, `BRK.B`, `TSX:SHOP`, or a company name such as `royal bank`.
 A first scan takes 5–15 seconds (about 100 requests to Yahoo Finance); repeats are instant for 15 minutes.
+
+### What the shortcut is
+
+| System | What `nrscan shortcut` makes | Found by |
+|---|---|---|
+| macOS | `~/Applications/NR Stock Scanner.app`, plus a link to it on the Desktop | Spotlight ("NR Stock"), Launchpad |
+| Windows | `NR Stock Scanner` on the Desktop and in the Start menu | Start menu search |
+| Linux | `~/.local/share/applications/nr-stock-scanner.desktop`, plus a copy on the Desktop | the app launcher |
+
+Each one runs `nrscan open` from the folder it was made in. On macOS and Linux it runs it through `uv`, which
+also installs any new packages after the code is updated. On Windows it runs the project's own Python without
+a console window. Running `nrscan shortcut` again replaces the old shortcut. On a Mac it refuses to replace an
+app of the same name that is not this scanner's.
+
+macOS is tested on a real computer. The Windows and Linux shortcuts follow the same plan and are covered by
+tests, but have not yet been tried on a real Windows or Linux computer.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `uv run nrscan open` | Start the scanner in the background if it is not running, then open it in the browser. |
+| `uv run nrscan open --restart` | Stop the running scanner and start it again: use this after updating the code. |
+| `uv run nrscan stop` | Stop the scanner. |
+| `uv run nrscan shortcut` | Make (or remake) the desktop shortcut for this folder. |
+| `uv run nrscan` | Run the scanner in this terminal instead; Ctrl+C stops it. |
+
+### Updating, moving and fixing
+
+- **After `git pull`:** run `uv sync`, then `uv run nrscan open --restart`. A scanner that is already running
+  keeps the old code until it is restarted.
+- **Moved the folder, or cloned it somewhere else:** run `uv sync` and `uv run nrscan shortcut` in the new
+  folder. The shortcut then points there.
+- **"Another program is using port 8000":** something else holds the scanner's address. Quit it, or run
+  `uv run nrscan stop` if it is an older copy of the scanner, then try again.
+- **"The scanner did not start":** what it printed is in `server.log` in the data folder (below).
+- **The shortcut says the folder was moved or deleted:** see "Moved the folder" above.
+- **Your data stays outside the repository**, in `~/.nrscanner` (Windows: `C:\Users\<you>\.nrscanner`): the
+  portfolio, watchlists, track record and `server.log`. Deleting or cloning the repository again keeps them.
+  Set `NRSCANNER_HOME` to use another folder.
+
+### Notes for an AI agent
+
+- Work in the repository root, on the `nrscanner` branch. Use the commands above as written; do not use `sudo`.
+- If `uv run nrscan shortcut` says an existing app "is not this scanner's shortcut", do not delete it: ask the
+  person what to do.
+- Do not start the scanner with `--host 0.0.0.0` or put it on the internet unless the person asks; it is
+  meant to run on this computer only.
+- Scans you run yourself to test something are written into the person's track record. Use
+  `NRSCANNER_HOME=<a scratch folder>` for test runs, or `nrscan scan TICKER --no-record`.
+
+## What you see
 
 You first see the **simple report**, written for someone new to investing: a one-line answer (buy / wait /
 no), the **entry price** right under it, the score, a seven-question report card in plain words, whether the
@@ -42,6 +152,10 @@ price looks fair, and the buy price, the safety exit and the profit targets as n
   The choice is remembered.
 
 ## Use it from your phone or any laptop (free, on Render)
+
+> **Does not work at the moment.** In December 2026 Yahoo Finance refused its data to Render's servers
+> (`/api/yahoo-check` on the hosted copy showed the refusal), so scans and the screener fail there. Run the
+> scanner on your own computer instead, as above. The steps below are kept for when that changes.
 
 The scanner is a Python program that has to keep running to answer each search, so it needs a host that runs
 Python. [Render](https://render.com)'s free plan does, and this repository is set up for it (`render.yaml`).
@@ -197,6 +311,8 @@ src/nrscanner/
   trust/          official-filing cross-check, data checks, score range, second opinion, track-record ledger
   report/         the plain-English report and its PDF
   engine.py       one scan, start to finish      api.py  HTTP + live progress      cli.py  `nrscan`
+  desktop.py      `nrscan open / stop / shortcut`: the desktop shortcut for macOS, Windows and Linux
+  assets/         the app icon (.icns, .ico, .png)
   web/static/     the dashboard (plain HTML/CSS/JS, no build step)
 tests/            offline tests; tests/fixtures holds 26 recorded companies
 scripts/record_fixtures.py   re-record the fixtures from live data

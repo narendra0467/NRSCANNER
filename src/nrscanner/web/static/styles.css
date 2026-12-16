@@ -307,6 +307,7 @@ footer.foot { color: var(--muted); font-size: 12px; display: grid; gap: 6px; pad
 .rc-row + .rc-row { border-top: 1px solid var(--line); }
 .rc-row .q { font-weight: 650; }
 .rc-row .a { color: var(--ink-2); }
+.rc-row .a.wide { grid-column: 2 / -1; }       /* the reliability card: the answer takes both right-hand columns */
 .plain-steps { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .plain-step { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 14px; padding: 12px 14px; }
 .plain-step + .plain-step { border-top: 1px solid var(--line); }
@@ -318,6 +319,7 @@ footer.foot { color: var(--muted); font-size: 12px; display: grid; gap: 6px; pad
 .simple .cases .bullets { color: var(--ink); }
 @media (max-width: 640px) {
   .rc-row, .plain-step, .glossary { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rc-row .a.wide { grid-column: auto; }
   .scoreline { grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .simple { font-size: 15px; }
 }

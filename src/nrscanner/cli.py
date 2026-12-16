@@ -4,6 +4,9 @@
     nrscan serve [--port 8000] [--host 127.0.0.1] [--open]
                                 (--host 0.0.0.0 opens it to other devices, behind a passcode; PORT sets the port)
     nrscan passcode [--new]     show (or replace) the passcode other devices need
+    nrscan open [--restart]     start the scanner in the background if needed and open it (what the shortcut runs)
+    nrscan stop                 stop the scanner running in the background
+    nrscan shortcut             put a shortcut that opens the scanner on the desktop
     nrscan track                         the scanner's own track record: past calls, graded
     nrscan scan AMD [--account-size 100000] [--risk-pct 1] [--json]
     nrscan cache clear
@@ -447,6 +450,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     code = sub.add_parser("passcode", help="show the passcode other devices need (with --new, replace it)")
     code.add_argument("--new", action="store_true", help="make a new passcode; every device must enter it again")
 
+    opener = sub.add_parser("open", help="start the scanner in the background if needed, then open it in the browser")
+    opener.add_argument("--port", type=int, default=8000)
+    opener.add_argument("--no-browser", action="store_true", help="start it, but do not open the browser")
+    opener.add_argument("--restart", action="store_true", help="stop the running scanner first (after an update)")
+    stopper = sub.add_parser("stop", help="stop the scanner running in the background on this computer")
+    stopper.add_argument("--port", type=int, default=8000)
+    sub.add_parser("shortcut", help="put a shortcut that opens the scanner on the desktop (run it in each new clone)")
+
     cache = sub.add_parser("cache", help="manage the on-disk data cache")
     cache.add_argument("action", choices=["clear", "path"])
 
@@ -458,6 +469,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _serve("127.0.0.1", 8000, open_browser=True)
     if args.command == "serve":
         return _serve(args.host, args.port, args.open)
+    if args.command == "open":
+        from nrscanner import desktop
+        return desktop.open_scanner(port=args.port, browser=not args.no_browser, restart=args.restart)
+    if args.command == "stop":
+        from nrscanner import desktop
+        return desktop.stop_scanner(port=args.port)
+    if args.command == "shortcut":
+        from nrscanner import desktop
+        try:
+            made = desktop.make_shortcut()
+        except desktop.ShortcutError as exc:
+            print(f"No shortcut was made: {exc}", file=sys.stderr)
+            return 1
+        print(desktop.describe(made))
+        return 0
     if args.command == "passcode":
         from nrscanner.access import load_passcode, passcode_path
         if os.environ.get("NRSCANNER_PASSCODE"):

@@ -212,11 +212,14 @@ def create_app(provider: Optional[YahooProvider] = None, ledger: Optional[Ledger
         return 200, payload
 
     @app.get("/api/health")
-    def health() -> dict[str, str]:
-        out = {"status": "ok", "version": __version__}
+    def health(request: Request) -> dict[str, Any]:
+        out: dict[str, Any] = {"status": "ok", "version": __version__}
         build = os.environ.get("RENDER_GIT_COMMIT", "").strip()[:7]      # set by the host: the commit that is running
         if build:
             out["build"] = build
+        from nrscanner.access import is_local
+        if is_local(request):                     # lets `nrscan stop` on this computer find the process to stop
+            out["pid"] = os.getpid()
         return out
 
     @app.get("/api/search")
