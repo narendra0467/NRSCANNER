@@ -1,4 +1,4 @@
-# NR Stock Scanner
+# NR Stock Scanner — the Narendra Reddy Scanner
 
 Type a US or Canadian ticker. The scanner scores the business out of 100 the way a fund manager would,
 shows an **entry price** with its stop-loss and first target for every stock, recommends buying **only if
@@ -67,6 +67,13 @@ uv run nrscan open
 This starts the scanner in the background and opens <http://localhost:8000> in the browser. It is done when
 the browser shows the scanner's search box. (An agent can check with
 `curl -s http://127.0.0.1:8000/api/health`, which answers `{"status":"ok",...}`.)
+
+### Giving it to a friend
+
+The repository is public. A friend clones it on their own computer and follows the same steps, or asks their
+AI agent to: *"Clone https://github.com/narendra0467/NRSCANNER, read its README.md and open the scanner."*
+Each computer keeps its own data (portfolio, watchlists, track record) in its own `~/.nrscanner` folder;
+nothing is shared between you.
 
 ### Every day after that
 
@@ -152,6 +159,28 @@ price looks fair, and the buy price, the safety exit and the profit targets as n
 - **Download report (PDF)** saves that report as a file (`AMD-stock-report-2026-11-16.pdf`).
 - **Show full analysis** switches to the detailed view with every metric, model and chart behind the answer.
   The choice is remembered.
+
+## Compare companies: which one should I choose?
+
+**Compare** in the top bar puts two to five companies side by side, for example `TSM` and `NVDA`. Add them
+there, or press **⇄ Add to comparison** on any company's report and then **Compare now**. A link such as
+`http://localhost:8000/#/compare/TSM,NVDA` opens a comparison directly.
+
+Each company gets the same full analysis as a report: the score out of 100, the price check, the chart and
+its **entry price** (with stop-loss and first target), and the risk. Then:
+
+- **Which one should I choose?** gives the scanner's answer: "Choose TSM over NVDA", "a close call", or
+  "neither passes our quality bar" (and which is the stronger anyway). It says why in plain words, what to do
+  about the pick today (its entry price, and whether the chart says buy or wait), what speaks against it,
+  and what the answer cannot tell you.
+- **Question by question**: the better business, the better price, faster growth, more profit, financial
+  safety, cash quality, the chart right now, the lower risk and analysts' targets, with a ✓ for the company
+  ahead on each and the numbers behind it.
+- **Every number side by side**: the full comparison table.
+
+The pick follows the same ranking as the reports (companies above the pass mark of 70 first, then the
+overall score that weighs the business most), so a comparison never disagrees with a report. It is the
+scanner's reading of the numbers, not a forecast. Funds are not compared; search them on their own.
 
 ## Use it from your phone or any laptop (free, on Render)
 
@@ -309,7 +338,7 @@ src/nrscanner/
   valuation/      multiples, intrinsic models, fair-value blend
   technicals/     indicators, support/resistance, regime, trade plan (core/), report + chart (adapter)
   peers/          ticker resolution, competitor discovery
-  verdict/        risk overlay, market regime, comparison, ranking
+  verdict/        risk overlay, market regime, comparison, ranking, which one to choose (choose.py)
   trust/          official-filing cross-check, data checks, score range, second opinion, track-record ledger
   report/         the plain-English report and its PDF
   engine.py       one scan, start to finish      api.py  HTTP + live progress      cli.py  `nrscan`

@@ -342,7 +342,7 @@ ul.checks .mark { width: 22px; height: 22px; border-radius: 50%; display: grid; 
 .mainnav { display: flex; gap: 6px; flex-wrap: wrap; }
 .mainnav .btn { display: inline-grid; place-items: center; text-decoration: none; white-space: nowrap; color: var(--ink); }
 .mainnav .btn.current { background: var(--accent-soft); border-color: var(--accent); }
-@media (max-width: 1180px) { .mainnav .btn { font-size: 12.5px; padding: 0 9px; height: 34px; } }
+@media (max-width: 1360px) { .mainnav .btn { font-size: 12.5px; padding: 0 9px; height: 34px; } .mainnav { gap: 4px; } }
 @media (max-width: 900px) { .topbar { flex-wrap: wrap; } .top-actions { margin-left: 0; width: 100%; } .mainnav { flex: 1; } }
 @media (max-width: 640px) { .mainnav .btn { font-size: 12px; padding: 0 8px; height: 30px; } }
 
@@ -467,3 +467,23 @@ td .why.swingline.s-mixed { color: var(--ci); }
 table.swings th:first-child, table.swings td:first-child { min-width: 190px; }
 .risebox > b { display: block; margin-bottom: 4px; }
 .risebox .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+
+/* compare page */
+.cmp-chips { gap: 8px; }
+.cmp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-2); }
+.cmp-chip .x { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 0 6px; border-radius: 999px; }
+.cmp-chip .x:hover { color: var(--bad); background: var(--bad-soft); }
+.cmp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.cmp-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; align-content: start; background: var(--surface); }
+.cmp-card .sym { font-family: var(--mono); font-size: 20px; font-weight: 750; }
+.cmp-entry { border-left: 3px solid var(--c); padding: 6px 10px; background: var(--cs); border-radius: 6px; display: grid; gap: 2px; }
+.cmp-entry .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ci); font-weight: 650; }
+.cmp-entry .v { font-family: var(--mono); font-weight: 700; }
+.btn.big { font-size: 17px; padding: 12px 22px; justify-self: start; }
+table.h2h th[scope="row"] { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); font-weight: 650; min-width: 220px; max-width: 420px; }
+table.h2h th[scope="row"] .why { display: block; font-weight: 400; color: var(--ink-2); font-size: 12.5px; margin-top: 3px; white-space: normal; }
+table.h2h td { vertical-align: top; }
+table.h2h td.win { color: var(--good-ink); background: var(--good-soft); font-weight: 650; }
+table.h2h td .mark { display: block; font-size: 12px; color: var(--good); }
+details.cmp-more > summary { list-style: none; }
+details.cmp-more[open] > summary { margin-bottom: 12px; }

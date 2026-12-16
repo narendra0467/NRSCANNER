@@ -4,6 +4,8 @@
     GET /api/yahoo-check                  what Yahoo Finance allows from this computer, in plain words
     GET /api/search?q=...                 autocomplete (SymbolSuggestion[])
     GET /api/scan?q=...                   full scan (ScanResult | ScanError)
+    GET /api/scan?q=TSM&with=NVDA,AMD     a comparison you set up: those companies instead of the scanner's
+                                          competitors, plus ScanResult.choice (which one to choose, and why)
     GET /api/scan/stream?q=...            same scan as Server-Sent Events with progress
     GET /api/track-record                 every past call, graded against what happened next (TrackRecord)
     GET /api/market-mood                  fear-and-greed meter for the US stock market (MarketMood)
@@ -116,9 +118,15 @@ def _settings(force_technicals: bool, account_size: float, risk_pct: float) -> S
     )
 
 
-def _cache_key(query: str, settings: ScanSettings) -> tuple:
+def _cache_key(query: str, settings: ScanSettings, compare: Optional[tuple[str, ...]] = None) -> tuple:
     return (query.strip().upper(), settings.force_technicals, round(settings.account_size, 2),
-            round(settings.risk_pct, 6), settings.gate_threshold, settings.peers)
+            round(settings.risk_pct, 6), settings.gate_threshold, settings.peers, compare)
+
+
+def _compare_list(text: str) -> Optional[tuple[str, ...]]:
+    """``with=NVDA,AMD`` as a tuple of upper-case queries (None when empty: an ordinary scan)."""
+    items = tuple(dict.fromkeys(part.strip().upper() for part in (text or "").split(",") if part.strip()))
+    return items[:8] or None
 
 
 def _sse(event: str, data: str) -> str:
@@ -174,9 +182,11 @@ def create_app(provider: Optional[YahooProvider] = None, ledger: Optional[Ledger
     app = FastAPI(title="NR Stock Scanner", version=__version__, docs_url="/api/docs", redoc_url=None,
                   openapi_url="/api/openapi.json", lifespan=lifespan)
 
-    def execute(query: str, settings: ScanSettings, progress: Optional[ProgressFn] = None) -> tuple[int, str]:
-        """Run (or reuse) a scan. Returns (http_status, json_body) and never raises."""
-        key = _cache_key(query, settings)
+    def execute(query: str, settings: ScanSettings, progress: Optional[ProgressFn] = None,
+                compare: Optional[tuple[str, ...]] = None) -> tuple[int, str]:
+        """Run (or reuse) a scan, or a comparison when ``compare`` names other companies. Returns
+        (http_status, json_body) and never raises."""
+        key = _cache_key(query, settings, compare)
         cached = results.get(key)
         if cached is not None:
             if progress:
@@ -184,9 +194,12 @@ def create_app(provider: Optional[YahooProvider] = None, ledger: Optional[Ledger
             return 200, cached
         try:
             result: ScanResult = engine.run_scan(query, settings=settings, provider=provider, progress=progress,
-                                                 ledger=ledger)
+                                                 ledger=ledger, compare_with=list(compare) if compare else None)
         except ScanFailure as failure:
-            if not failure.fund_symbol:
+            if not failure.fund_symbol or compare:
+                if failure.fund_symbol:            # the first company of a comparison is a fund
+                    failure = ScanFailure("not_equity", f"{query.strip()} is a fund. The comparison is for "
+                                          "companies: remove it, or search it on its own for the fund check.", query)
                 return failure.status, failure.to_model().model_dump_json()
             # An ETF: there are no company accounts to score, so run the fund check instead.
             # Fund checks are not written into the track record, which grades company calls.
@@ -640,8 +653,9 @@ def create_app(provider: Optional[YahooProvider] = None, ledger: Optional[Ledger
 
     @app.get("/api/scan")
     def scan(q: str = Query(..., min_length=1, max_length=80), force_technicals: bool = False,
-             account_size: float = 100_000.0, risk_pct: float = 0.01) -> Response:
-        status, body = execute(q, _settings(force_technicals, account_size, risk_pct))
+             account_size: float = 100_000.0, risk_pct: float = 0.01,
+             with_: str = Query("", alias="with", max_length=400)) -> Response:
+        status, body = execute(q, _settings(force_technicals, account_size, risk_pct), compare=_compare_list(with_))
         return Response(content=body, status_code=status, media_type="application/json")
 
     @app.get("/api/report.pdf")
@@ -670,8 +684,10 @@ def create_app(provider: Optional[YahooProvider] = None, ledger: Optional[Ledger
 
     @app.get("/api/scan/stream")
     def scan_stream(q: str = Query(..., min_length=1, max_length=80), force_technicals: bool = False,
-                    account_size: float = 100_000.0, risk_pct: float = 0.01) -> StreamingResponse:
+                    account_size: float = 100_000.0, risk_pct: float = 0.01,
+                    with_: str = Query("", alias="with", max_length=400)) -> StreamingResponse:
         settings = _settings(force_technicals, account_size, risk_pct)
+        compare = _compare_list(with_)
         events: "queue.Queue[tuple[str, str]]" = queue.Queue()
         highest = [0.0]
 
@@ -680,7 +696,7 @@ def create_app(provider: Optional[YahooProvider] = None, ledger: Optional[Ledger
             events.put(("progress", json.dumps({"stage": stage, "label": label, "pct": round(highest[0], 1)})))
 
         def worker() -> None:
-            status, body = execute(q, settings, progress)
+            status, body = execute(q, settings, progress, compare)
             events.put(("result" if status == 200 else "error", body))
             events.put(("__end__", ""))
 

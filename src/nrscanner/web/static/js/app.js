@@ -6,6 +6,7 @@ import { etfView, moodCard } from "./funds.js";
 import { listsView, ownershipCard, scansView, screenerView, timingCard, timingRecordSection, watchButton } from "./timing.js";
 import { portfolioButton, portfolioView } from "./portfolio.js";
 import { swingsView } from "./swings.js";
+import { builderCard, compareButton, compareHash, compareList, compareResult, MAX_COMPARE } from "./compare.js";
 
 const main = document.getElementById("main");
 const STAGES = [["resolve", "Resolve the ticker"], ["data", "Load financials and prices"], ["peers", "Find competitors"],
@@ -42,6 +43,7 @@ function route() {
   else if (location.hash === "#/screener") { cancelScan(); showScreener(); }
   else if (location.hash === "#/lists") { cancelScan(); showLists(); }
   else if (location.hash.startsWith("#/portfolio")) { cancelScan(); showPortfolio(); }
+  else if (location.hash.startsWith("#/compare")) { cancelScan(); showCompare(); }
   else { cancelScan(); showLanding(); }
 }
 const go = (q) => { const target = `#/scan/${encodeURIComponent(q.trim())}`; if (location.hash === target) route(); else location.hash = target; };
@@ -67,12 +69,17 @@ function startScan(query) {
   if (cache.has(key)) { showResult(cache.get(key)); return; }
 
   const ui = showProgress(query);
-  let gotEvent = false;
   const finish = (result) => { if (id !== runId) return; cache.set(key, result); remember(result); showResult(result); };
   const fail = (error) => { if (id === runId) showError(error, query); };
+  streamRequest((streaming) => scanUrl(query, streaming), id, ui, finish, fail, query);
+}
+
+/** One scan request with live progress (Server-Sent Events), falling back to a plain request. */
+function streamRequest(urlFor, id, ui, finish, fail, query) {
+  let gotEvent = false;
   const viaFetch = async () => {
     try {
-      const response = await fetch(scanUrl(query, false));
+      const response = await fetch(urlFor(false));
       let body = null;
       try { body = await response.json(); } catch { body = null; }
       if (id !== runId) return;
@@ -83,7 +90,7 @@ function startScan(query) {
     }
   };
   if (!("EventSource" in window)) { viaFetch(); return; }
-  const es = new EventSource(scanUrl(query, true));
+  const es = new EventSource(urlFor(true));
   stream = es;
   es.addEventListener("progress", (e) => { gotEvent = true; if (id === runId) { try { ui.update(JSON.parse(e.data)); } catch { /* ignore */ } } });
   es.addEventListener("result", (e) => { es.close(); try { finish(JSON.parse(e.data)); } catch { fail({ code: "internal", message: "The scan result could not be read.", query, suggestions: [] }); } });
@@ -94,6 +101,38 @@ function startScan(query) {
     if (!gotEvent) viaFetch();                      // stream never started: plain request instead
     else fail({ code: "offline", message: "The connection to the scanner dropped during the scan. Try again.", query, suggestions: [] });
   });
+}
+
+// ------------------------------------------------------------------------------------------ compare
+const compareUrl = (list, streaming) => `/api/scan${streaming ? "/stream" : ""}?${new URLSearchParams({ q: list[0], with: list.slice(1).join(","),
+  account_size: String(settings.account), risk_pct: String(settings.riskPct / 100) })}`;
+
+function showCompare() {
+  current = null;
+  document.title = "Compare companies — NR Stock Scanner";
+  const fromHash = decodeURIComponent(location.hash.slice("#/compare".length).replace(/^\//, ""))
+    .split(",").map((x) => x.trim().toUpperCase()).filter(Boolean).slice(0, MAX_COMPARE);
+  if (fromHash.length) compareList.set(fromHash);
+  if (fromHash.length >= 2) { runCompare(fromHash); return; }
+  const paint = () => setView(builderCard(compareList.get(), { onChange: paint, onRun: (list) => { location.hash = compareHash(list); } }));
+  paint();
+}
+
+function runCompare(list) {
+  cancelScan();
+  const id = runId;
+  const key = `compare|${list.join(",")}|${settingsKey()}`;
+  const label = list.join(" vs ");
+  const fail = (error) => { if (id === runId) showError(error, list[0]); };
+  const finish = (result) => {
+    if (id !== runId) return;
+    if (result?.kind === "etf") { fail({ code: "not_equity", message: `${list[0]} is a fund. The comparison is for companies: remove it from the list.`, suggestions: [] }); return; }
+    cache.set(key, result);
+    document.title = `${label} — NR Stock Scanner`;
+    setView(...compareResult(result, { go, table: () => comparisonSection(result, { searched: false }), change: () => { location.hash = "#/compare"; } }));
+  };
+  if (cache.has(key)) { finish(cache.get(key)); return; }
+  streamRequest((streaming) => compareUrl(list, streaming), id, showProgress(label), finish, fail, label);
 }
 
 // ------------------------------------------------------------------------------------------ market mood
@@ -273,6 +312,7 @@ function showLanding() {
       h("div", { class: "chips", role: "group", "aria-label": "Example ETFs" }, ETF_EXAMPLES.map((sym) => h("button", { type: "button", class: "chip", text: sym, on: { click: () => go(sym) } })))),
     h("div", { class: "tools" }, [["#/scans", "Timing scans", "Which large companies are at the low of their price swing, or entering a seasonal window — and an honest test of whether that has ever helped."],
       ["#/screener", "Screener", "Filter every US or Canadian company by profit, growth, price, debt and dividends."],
+      ["#/compare", "Compare", "Two to five companies side by side, the same checks on each, and which one to choose and why."],
       ["#/swings", "Quick swings", "Short trades in strong US stocks through 2x funds: what to buy at the next open, when to sell, and practice trades that keep score."],
       ["#/lists", "Watchlists", "Your companies and funds in one place, with their cycle, season and insider buying."],
       ["#/portfolio", "Portfolio", "What you own: one company or industry carrying too much, what your funds really hold, a bad year's cost, and you against the S&P 500."]]
@@ -394,6 +434,7 @@ function viewToolbar(result, mode) {
       on: { click: () => { store.set("nrscan.view", mode === "simple" ? "full" : "simple"); showResult(result); window.scrollTo(0, 0); } } }),
     q ? watchButton(q) : null,
     q ? portfolioButton(q) : null,
+    q ? compareButton(q) : null,
     h("span", { class: "small muted", text: mode === "simple" ? "The simple report explains the result in plain words. The full analysis shows every number behind it." : "You are looking at the full analysis." }));
 }
 
@@ -924,7 +965,7 @@ function riskSection(stock) {
 }
 
 // ---- comparison, market, footer
-function comparisonSection(result) {
+function comparisonSection(result, { searched = true } = {}) {
   const cmp = result.comparison;
   if (!cmp || !(cmp.rows || []).length) return null;
   const symbols = cmp.symbols || [];
@@ -938,7 +979,7 @@ function comparisonSection(result) {
   });
   return h("section", { class: "card stack" }, h("h2", { text: "Side by side" }),
     h("div", { class: "tablewrap", style: { "max-height": "640px", overflow: "auto" } }, h("table", { class: "cmp" },
-      h("thead", null, h("tr", null, h("th", { class: "sticky", scope: "col", text: "Metric" }), symbols.map((sym, i) => h("th", { scope: "col", class: "n", text: i === 0 ? `${sym} (searched)` : sym })))),
+      h("thead", null, h("tr", null, h("th", { class: "sticky", scope: "col", text: "Metric" }), symbols.map((sym, i) => h("th", { scope: "col", class: "n", text: i === 0 && searched ? `${sym} (searched)` : sym })))),
       h("tbody", null, body))),
     (cmp.notes || []).map((n) => h("p", { class: "small muted", text: n })));
 }

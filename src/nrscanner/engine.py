@@ -25,7 +25,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from nrscanner import fundamentals, peers, technicals, timing, trust, valuation, verdict
 from nrscanner.data import DiskCache, SymbolNotFound, YahooProvider, load_company, load_market
@@ -34,6 +34,7 @@ from nrscanner.errors import ScanFailure
 from nrscanner.facts import Facts
 from nrscanner.ownership import analyze_ownership
 from nrscanner.report.plain import build_plain_report, entry_price
+from nrscanner.verdict.choose import choose
 from nrscanner.models import (
     DataQuality,
     NewsItem,
@@ -125,15 +126,44 @@ def _official_client(provider: object) -> Optional[trust.EdgarClient]:
     return trust.EdgarClient.for_provider(provider) if isinstance(provider, YahooProvider) else None
 
 
+def _chosen(queries: Sequence[str], target: CompanyData, provider: YahooProvider) -> list[PeerSelection]:
+    """The companies you chose to compare, looked up the same way as a search. A fund or an unknown name stops
+    the comparison with a message saying which one."""
+    out: list[PeerSelection] = []
+    seen = {target.symbol.upper()}
+    for text in queries:
+        text = (text or "").strip()
+        if not text:
+            continue
+        try:
+            found = peers.resolve_query(text, provider)
+        except ScanFailure as failure:
+            if failure.fund_symbol:            # never let a fund in the list turn the comparison into a fund check
+                raise ScanFailure("not_equity", f"{text} is a fund. The comparison is for companies: remove it, or "
+                                  "search it on its own for the fund check.", text) from failure
+            raise ScanFailure(failure.code, f"{text}: {failure.message}", text, failure.suggestions) from failure
+        if found.symbol.upper() in seen:
+            continue
+        seen.add(found.symbol.upper())
+        out.append(PeerSelection(symbol=found.symbol, name=found.symbol, reason="You chose it for this comparison."))
+    return out[:MAX_COMPARE]
+
+
+MAX_COMPARE = 4              # companies besides the first in a comparison you set up
+
+
 def run_scan(query: str, *, settings: Optional[ScanSettings] = None,
              provider: Optional[YahooProvider] = None,
              progress: Optional[ProgressFn] = None,
              official: Optional[trust.EdgarClient] = None,
-             ledger: Optional[trust.Ledger] = None) -> ScanResult:
+             ledger: Optional[trust.Ledger] = None,
+             compare_with: Optional[Sequence[str]] = None) -> ScanResult:
     """Scan ``query`` (a ticker or company name) and its top competitors. Raises ``ScanFailure``.
 
     ``official`` cross-checks the figures against company filings (defaults to SEC EDGAR for a real
-    provider). ``ledger``, when given, supplies earlier scans of the company and records this one."""
+    provider). ``ledger``, when given, supplies earlier scans of the company and records this one.
+    ``compare_with`` replaces the competitors the scanner would find with companies you chose (tickers or
+    names, at most MAX_COMPARE), and adds ``result.choice``: which one to choose and why."""
     settings = settings or ScanSettings()
     provider = provider or YahooProvider(DiskCache())
     official = official if official is not None else _official_client(provider)
@@ -185,16 +215,22 @@ def run_scan(query: str, *, settings: Optional[ScanSettings] = None,
     _validate_target(target, query)
     lap("data")
 
-    # 3. competitors --------------------------------------------------------------------------
-    tick("peers", f"Finding the top competitors of {target.profile.name}…", 22)
-    try:
-        selections, peer_note = peers.discover_peers(target, provider, settings.peers)
-    except Exception as exc:  # noqa: BLE001
-        if strict:
-            raise
-        log.exception("peer discovery failed for %s", target.symbol)
-        selections, peer_note = [], f"Competitor discovery failed ({type(exc).__name__}); showing the company alone."
-    selections = [s for s in selections if s.symbol.upper() != target.symbol.upper()][: settings.peers]
+    # 3. competitors, or the companies you chose to compare ---------------------------------------
+    if compare_with is not None:
+        tick("peers", "Looking up the companies to compare…", 22)
+        selections, peer_note = _chosen(compare_with, target, provider), None
+        if not selections:
+            raise ScanFailure("not_found", "Add at least one other company to compare with.", query)
+    else:
+        tick("peers", f"Finding the top competitors of {target.profile.name}…", 22)
+        try:
+            selections, peer_note = peers.discover_peers(target, provider, settings.peers)
+        except Exception as exc:  # noqa: BLE001
+            if strict:
+                raise
+            log.exception("peer discovery failed for %s", target.symbol)
+            selections, peer_note = [], f"Competitor discovery failed ({type(exc).__name__}); showing the company alone."
+        selections = [s for s in selections if s.symbol.upper() != target.symbol.upper()][: settings.peers]
     lap("peers")
 
     tick("peer_data", "Loading competitor data: " + (", ".join(s.symbol for s in selections) or "none"), 32)
@@ -355,7 +391,7 @@ def run_scan(query: str, *, settings: Optional[ScanSettings] = None,
             log.exception("entry price failed for %s", stock.company.symbol)
     lap("verdict")
 
-    if len(stocks) - 1 < settings.peers and not peer_note:
+    if compare_with is None and len(stocks) - 1 < settings.peers and not peer_note:
         found = len(stocks) - 1
         peer_note = (f"Only {found} genuine competitor{'s' if found != 1 else ''} could be analysed."
                      if found else "No comparable competitors could be analysed.")
@@ -370,6 +406,13 @@ def run_scan(query: str, *, settings: Optional[ScanSettings] = None,
         peer_note=peer_note, comparison=comparison, verdict=final, market=market_summary,
         warnings=warnings, timings=timings,
     )
+    if compare_with is not None:
+        try:
+            result.choice = choose(stocks, final)
+        except Exception:  # noqa: BLE001 - the comparison table is still worth showing
+            if strict:
+                raise
+            log.exception("choice failed for %s", resolution.symbol)
     try:
         result.plain = build_plain_report(result)
     except Exception:  # noqa: BLE001 - the plain-English summary must never cost the user the scan

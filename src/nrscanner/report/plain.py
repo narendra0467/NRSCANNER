@@ -551,7 +551,12 @@ def entry_price(stock: StockAnalysis) -> EntryPrice:
                           price=plan.entry, currency=ccy, status=status,
                           tone="positive" if passed else "neutral", rows=rows)
 
-    why_wait = " ".join(part for part in (plan.wait_plain, ladder.note if ladder else None) if part)
+    # The prices shown come from the ladder, so its note is the reason that fits them. A falling share's own
+    # reason (wait for the trend to turn) is said too; other plan reasons are about a different level and
+    # would only contradict it.
+    note = ladder.note if ladder else None
+    trend = plan.setup in ("downtrend", "breakdown")
+    why_wait = " ".join(part for part in ((plan.wait_plain if trend or not note else None), note) if part)
     if ladder is not None and ladder.buy and ladder.stop:
         add_prices(ladder.buy, ladder.buy_low, ladder.buy_high, ladder.stop, ladder.stop_pct,
                    ladder.targets[0] if ladder.targets else None)

@@ -1042,6 +1042,34 @@ class OwnershipReport(Model):
     filings_url: Optional[str] = None
 
 
+class ChoiceRow(Model):
+    """One question of a comparison you set up: who is ahead on it, by how much, and the numbers."""
+
+    question: str                          # "Which is the better business?"
+    winner: Optional[str] = None           # symbol; None when it is too close to call or cannot be compared
+    margin: Literal["clear", "slight", "tie", "none"] = "none"
+    text: str = ""                         # one plain sentence with the numbers
+    values: dict[str, str] = Field(default_factory=dict)   # symbol -> what each one shows ("81/100 (A-)")
+
+
+class Choice(Model):
+    """The scanner's answer to "which one should I choose?" for the companies you chose to compare.
+
+    Built from the same numbers and the same ranking as the verdict, so the two never disagree. ``pick`` is
+    None when no company passes the quality bar; ``lean`` then says which is the stronger of them anyway."""
+
+    pick: Optional[str] = None
+    pick_name: str = ""
+    lean: Optional[str] = None             # the stronger one when none passes the bar
+    confidence: Literal["clear", "close", "neither"] = "neither"
+    headline: str = ""                     # "Choose NVDA over TSM"
+    summary: str = ""                      # why, in two or three sentences
+    rows: list[ChoiceRow] = Field(default_factory=list)
+    buy_note: str = ""                     # what to do now: the pick's entry price and what the chart says
+    against: list[str] = Field(default_factory=list)       # what speaks against the pick
+    caveats: list[str] = Field(default_factory=list)
+
+
 class ScanResult(Model):
     resolution: Resolution
     as_of: datetime
@@ -1056,6 +1084,7 @@ class ScanResult(Model):
     warnings: list[str] = Field(default_factory=list)
     timings: dict[str, float] = Field(default_factory=dict)    # seconds per stage
     plain: Optional[PlainReport] = None    # the beginner's version of this scan
+    choice: Optional[Choice] = None        # set when you chose the companies to compare (``compare_with``)
     timing: Optional[TimingReport] = None  # price cycle and seasonal windows of the searched company
     ownership: Optional[OwnershipReport] = None   # insiders and funds of the searched company
     disclaimer: str = ("Decision support, not investment advice. Data from Yahoo Finance may be delayed, "
