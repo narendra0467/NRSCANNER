@@ -5,7 +5,7 @@
                                 (--host 0.0.0.0 opens it to other devices, behind a passcode; PORT sets the port)
     nrscan passcode [--new]     show (or replace) the passcode other devices need
     nrscan track                         the scanner's own track record: past calls, graded
-    nrscan scan AMD [--force-technicals] [--account-size 100000] [--risk-pct 1] [--json]
+    nrscan scan AMD [--account-size 100000] [--risk-pct 1] [--json]
     nrscan cache clear
 """
 
@@ -430,7 +430,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     scan = sub.add_parser("scan", help="scan one ticker in the terminal")
     scan.add_argument("ticker")
     scan.add_argument("--force-technicals", action="store_true",
-                      help="produce a trade plan even if the fundamental gate (score > 70) is not passed")
+                      help="no longer needed: the chart prices are now worked out for every stock")
     scan.add_argument("--account-size", type=float, default=100_000.0)
     scan.add_argument("--risk-pct", type=float, default=1.0, help="percent of the account risked per trade")
     scan.add_argument("--refresh", action="store_true", help="ignore cached Yahoo data")

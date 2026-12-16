@@ -19,15 +19,16 @@ const store = {
   get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ } },
 };
-const settings = Object.assign({ account: 100000, riskPct: 1, force: false }, store.get("nrscan.settings", {}));
+const settings = Object.assign({ account: 100000, riskPct: 1 }, store.get("nrscan.settings", {}));
+delete settings.force;                      // the chart plan now runs for every stock; old saved settings had a switch
 const cache = new Map();
 let runId = 0;
 let stream = null;
 let activeChart = null;
 let current = null;          // { result, selected }
 
-const settingsKey = () => `${settings.account}|${settings.riskPct}|${settings.force}`;
-const scanUrl = (q, streaming) => `/api/scan${streaming ? "/stream" : ""}?${new URLSearchParams({ q, force_technicals: String(!!settings.force), account_size: String(settings.account), risk_pct: String(settings.riskPct / 100) })}`;
+const settingsKey = () => `${settings.account}|${settings.riskPct}`;
+const scanUrl = (q, streaming) => `/api/scan${streaming ? "/stream" : ""}?${new URLSearchParams({ q, account_size: String(settings.account), risk_pct: String(settings.riskPct / 100) })}`;
 
 // ------------------------------------------------------------------------------------------ routing
 function route() {
@@ -384,7 +385,7 @@ function showResult(result) {
 // ------------------------------------------------------------------------------------------ simple report
 function viewToolbar(result, mode) {
   const q = result?.resolution?.symbol || result?.resolution?.query || "";
-  const params = new URLSearchParams({ q, force_technicals: String(!!settings.force), account_size: String(settings.account), risk_pct: String(settings.riskPct / 100) });
+  const params = new URLSearchParams({ q, account_size: String(settings.account), risk_pct: String(settings.riskPct / 100) });
   return h("div", { class: "viewbar" },
     h("a", { class: "btn primary", href: `/api/report.pdf?${params}`, download: "" },
       s("svg", { viewBox: "0 0 24 24", width: 16, height: 16, "aria-hidden": "true" }, s("path", { d: "M12 4v11m0 0l-4-4m4 4l4-4M5 19h14", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" })),
@@ -509,6 +510,7 @@ function showSimple(result) {
       h("div", { class: "row small muted" }, h("b", { style: { color: "var(--ink)" }, text: `${text(p.name)} (${text(p.symbol)})` }), h("span", { text: `Share price ${text(p.price_text)} at the close` }), p.extended_text ? h("span", { text: p.extended_text }) : null, h("span", { text: text(p.date) }),
         res.note ? h("span", { text: res.note }) : null),
       viewToolbar(result, "simple")),
+    entryCard(stock.entry),
     trustCard({ level: p.trust_level, label: p.trust_label, headline: p.trust_headline, points: p.trust_points, checks: p.trust_checks,
       source: p.trust_source, sourceUrl: p.trust_source_url, history: p.history_text, evidence: p.evidence }),
     h("section", { class: "card stack" }, h("h2", { text: "The score" }),
@@ -555,9 +557,25 @@ function stockPanel(stock, result) {
     ["sec-val", "Valuation", valuationSection(stock)], ["sec-tech", "Technicals & plan", technicalSection(stock, result)],
     ["sec-risk", "Risk & news", riskSection(stock)]].filter((x) => x[2]);
   sections.forEach(([id, , el]) => { el.id = id; });
-  return [headerSection(stock),
+  return [headerSection(stock), entryCard(stock.entry),
     h("nav", { class: "subnav", "aria-label": "Sections" }, sections.map(([id, label]) => h("button", { type: "button", class: "btn small", text: label, on: { click: () => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }) } }))),
     ...sections.map((x) => x[2])];
+}
+
+// ------------------------------------------------------------------------------------------ entry price
+const ENTRY_TONE = { buy: "s-strong", wait: "s-mixed", below_bar: "s-weak", none: "s-none" };
+const ENTRY_BOX = { buy: "entry", support: "entry", stop: "stop", target: "tp", signal: "signal" };
+
+/** The entry price of one stock, whatever its score: the price, its stop-loss and first target, and what the
+ * scanner itself says about buying. Built by the server; null for an old saved scan that has none. */
+function entryCard(e) {
+  if (!e) return null;
+  return h("section", { class: `card stack entrybox ${ENTRY_TONE[e.state] || "s-none"}`, "aria-label": "Entry price" },
+    h("h2", { text: "Entry price" }),
+    h("div", { class: "entry-h", text: text(e.headline) }),
+    e.status ? h("p", { class: "small", text: e.status }) : null,
+    (e.rows || []).length ? h("div", { class: "levels" }, e.rows.map((r) => h("div", { class: `lvl ${ENTRY_BOX[r.kind] || ""}` },
+      h("div", { class: "k", text: text(r.label) }), h("div", { class: "v", text: text(r.price) }), r.note ? h("div", { class: "d", text: r.note }) : null))) : null);
 }
 
 function trustSection(stock, result) {
@@ -864,8 +882,7 @@ function technicalSection(stock, result) {
   const section = h("section", { class: "card stack" }, h("h2", { text: "Technical analysis & trade plan" }));
   if (status === "gated" || !t) {
     section.append(h("div", { class: "notice s-weak" }, h("b", { text: status === "unavailable" ? "Technical analysis unavailable. " : "No trade plan. " }),
-      text(stock.technical_note || `Fundamental score ${isNum(f.score) ? f.score.toFixed(1) : DASH} is not above ${f.gate_threshold ?? 70}.`),
-      status === "gated" ? h("div", { style: { "margin-top": "10px" } }, h("button", { type: "button", class: "btn small", text: "Run technicals anyway", on: { click: () => { settings.force = true; store.set("nrscan.settings", settings); syncSettingsForm(); route(); } } })) : null));
+      text(stock.technical_note || `Fundamental score ${isNum(f.score) ? f.score.toFixed(1) : DASH} is not above ${f.gate_threshold ?? 70}.`)));
   } else {
     if (status === "forced" && stock.technical_note) section.append(h("div", { class: "notice s-mixed", text: stock.technical_note }));
     section.append(h("div", { class: "row" }, tag(`Technical score ${score(t.score)} · ${text(t.label)}`, scoreClass(t.score, 60), true), tag(`Regime: ${text(t.regime_label)}`), t.weekly_trend ? tag(`Weekly trend: ${t.weekly_trend}`) : null),
@@ -997,8 +1014,8 @@ document.addEventListener("keydown", (e) => {
 
 // ------------------------------------------------------------------------------------------ settings + theme
 const pop = document.getElementById("settings-pop"), popBtn = document.getElementById("settings-btn");
-const fAccount = document.getElementById("set-account"), fRisk = document.getElementById("set-risk"), fForce = document.getElementById("set-force");
-function syncSettingsForm() { fAccount.value = settings.account; fRisk.value = settings.riskPct; fForce.checked = !!settings.force; }
+const fAccount = document.getElementById("set-account"), fRisk = document.getElementById("set-risk");
+function syncSettingsForm() { fAccount.value = settings.account; fRisk.value = settings.riskPct; }
 function togglePop(open) { pop.hidden = !open; popBtn.setAttribute("aria-expanded", String(open)); if (open) fAccount.focus(); }
 popBtn.addEventListener("click", () => togglePop(pop.hidden));
 document.addEventListener("click", (e) => { if (!pop.hidden && !pop.contains(e.target) && !popBtn.contains(e.target)) togglePop(false); });
@@ -1007,12 +1024,11 @@ function applySettings() {
   const account = Number(fAccount.value), risk = Number(fRisk.value);
   settings.account = Number.isFinite(account) && account >= 100 ? account : 100000;
   settings.riskPct = Number.isFinite(risk) && risk > 0 ? clamp(risk, 0.05, 10) : 1;
-  settings.force = fForce.checked;
   store.set("nrscan.settings", settings);
   syncSettingsForm();
   if (location.hash.startsWith("#/scan/")) route();
 }
-[fAccount, fRisk, fForce].forEach((el) => el.addEventListener("change", applySettings));
+[fAccount, fRisk].forEach((el) => el.addEventListener("change", applySettings));
 syncSettingsForm();
 
 document.getElementById("theme-btn").addEventListener("click", () => {

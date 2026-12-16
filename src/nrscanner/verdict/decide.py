@@ -176,6 +176,8 @@ def technical_readiness(stock: StockAnalysis) -> float:
     technical = stock.technical
     if technical is None:
         return TECH_UNAVAILABLE if stock.technical_status == "unavailable" else TECH_GATED
+    if not stock.fundamental.passed_gate:          # chart prices below the bar are information, not a ranking input
+        return TECH_GATED
     score = technical.score if technical.score is not None else 50.0
     if technical.plan is None or not technical.plan.has_entry:
         return score * TECH_WAIT_FACTOR
@@ -240,7 +242,8 @@ def _headline(stock: StockAnalysis, rating: str) -> str:
         return (f"{lead}, but the data failed a basic check, so the score cannot be relied on: "
                 f"{(stock.trust.blocking_reason or '').split('. ')[0]}.")
     if not fundamental.passed_gate:
-        return (f"{lead}{value} — not above the {fundamental.gate_threshold:.0f}-point bar, so no trade plan.")
+        return (f"{lead}{value} — not above the {fundamental.gate_threshold:.0f}-point bar, so not a buy; "
+                "chart prices are shown for information.")
     if plan and plan.has_entry:
         first = plan.targets[0] if plan.targets else None
         return (f"{lead}{value}. {plan.action_label}: entry {fmt.price(plan.entry, plan.currency)}, stop "

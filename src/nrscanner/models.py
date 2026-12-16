@@ -339,6 +339,14 @@ class RisePlan(Model):
     why: str = ""                          # why a second way in exists at all
 
 
+class PriceSignal(Model):
+    """A price the chart is waiting for, with the plain words for it."""
+    kind: str                              # reclaim | close_above | breakout_confirmation | pullback_to | capitulation
+    price: float
+    label: str = ""                        # "its 50-day average"
+    text: str = ""                         # the whole condition in everyday words
+
+
 class TradePlan(Model):
     """The actionable output. When ``has_entry`` is False the plan is "wait" and ``triggers`` say for what."""
 
@@ -370,6 +378,7 @@ class TradePlan(Model):
     wait_plain: Optional[str] = None                             # why the plan says wait, in everyday words
     ladder: Optional[PriceLadder] = None                         # buy zone / stop / targets, live or to watch
     if_rises: Optional[RisePlan] = None                          # the second way in, when the price runs instead of dipping
+    signals: list[PriceSignal] = Field(default_factory=list)     # the wait conditions that have a price, nearest first
 
 
 class TechnicalReport(Model):
@@ -637,13 +646,33 @@ class TrackRecord(Model):
     notes: list[str] = Field(default_factory=list)
 
 
+class EntryRow(Model):
+    """One price in the entry-price box."""
+    kind: str                              # buy | stop | target | signal | support
+    label: str                             # "Buy on a dip to"
+    price: str                             # "$102.42"
+    note: str = ""
+
+
+class EntryPrice(Model):
+    """Where to buy one stock, whatever its score: the plan's entry when it has one, otherwise the price a buyer
+    would use, with plain words on why the scanner itself says wait or does not recommend it."""
+    state: Literal["buy", "wait", "below_bar", "none"] = "none"
+    headline: str = ""                     # "Entry price $102.42"
+    price: Num = None                      # the entry price itself (trading currency)
+    currency: str = "USD"
+    status: str = ""                       # what the scanner itself says about buying, and why
+    tone: Tone = "neutral"
+    rows: list[EntryRow] = Field(default_factory=list)
+
+
 class StockAnalysis(Model):
     company: CompanyCard
     fundamental: FundamentalReport
     valuation: ValuationReport
     technical: Optional[TechnicalReport] = None
-    technical_status: Literal["analysed", "forced", "gated", "unavailable"] = "gated"
-    technical_note: Optional[str] = None   # "Fundamental score 58.2 is not above 70 — no trade plan."
+    technical_status: Literal["analysed", "forced", "gated", "unavailable"] = "gated"   # forced: run below the bar
+    technical_note: Optional[str] = None   # "Fundamental score 58.2 is not above 70: chart prices for information only."
     risk: RiskReport = Field(default_factory=RiskReport)
     verdict: StockVerdict = Field(default_factory=lambda: StockVerdict(rating="unrated", rating_label="Not rated"))
     chart: Optional[ChartData] = None
@@ -651,6 +680,7 @@ class StockAnalysis(Model):
     data_quality: DataQuality = Field(default_factory=DataQuality)
     warnings: list[str] = Field(default_factory=list)
     trust: Optional[TrustReport] = None    # verification of this analysis (None only if the trust stage failed)
+    entry: Optional[EntryPrice] = None     # the entry price, shown for every stock whatever its score
 
 
 # ========================================================================== comparison / scan level
@@ -751,7 +781,7 @@ class Resolution(Model):
 
 class ScanSettings(Model):
     gate_threshold: float = 70.0
-    force_technicals: bool = False
+    force_technicals: bool = False         # kept for old links and scripts: the chart plan now runs for every stock
     account_size: float = 100_000.0
     risk_pct: float = 0.01
     peers: int = 3

@@ -1,8 +1,9 @@
 # NR Stock Scanner
 
 Type a US or Canadian ticker. The scanner scores the business out of 100 the way a fund manager would,
-builds an entry / stop / take-profit plan **only if it scores above 70**, runs the same analysis on its
-three closest competitors, and tells you which of the four is the one to own.
+shows an **entry price** with its stop-loss and first target for every stock, recommends buying **only if
+it scores above 70** and the chart offers an entry, runs the same analysis on its three closest
+competitors, and tells you which of the four is the one to own.
 
 Every report also says **how far it can be relied on**: the figures are compared with the company's
 official filings, the score is shown as a range rather than a single number, and every call is written
@@ -19,8 +20,15 @@ Then search `AMD`, `SHOP.TO`, `RY`, `BRK.B`, `TSX:SHOP`, or a company name such 
 A first scan takes 5–15 seconds (about 100 requests to Yahoo Finance); repeats are instant for 15 minutes.
 
 You first see the **simple report**, written for someone new to investing: a one-line answer (buy / wait /
-no), the score, a seven-question report card in plain words, whether the price looks fair, and — when there
-is a trade plan — the buy price, the safety exit and the profit targets as numbered steps.
+no), the **entry price** right under it, the score, a seven-question report card in plain words, whether the
+price looks fair, and the buy price, the safety exit and the profit targets as numbered steps.
+
+- **Entry price** is shown for every stock, whatever its score or answer: the price to buy at, the
+  stop-loss, the first target and, on a wait, the other way in (a close above a level, such as the 50-day
+  average). It says plainly what the scanner itself thinks: "this is the plan", "the scanner says wait,
+  so this is not an order today" (and why), or "below our pass mark, so this is information, not a buy".
+  When there is no solid support below the price it gives the nearest support, or says there is none. A
+  price below the bar never counts in the ranking and is never written into the track record as a call.
 
 - **How reliable is this report?** sits right under the answer: four plain questions (are the numbers right,
   is the answer firm, do the professionals agree, has the scanner proved itself), with every check listed.
@@ -77,8 +85,7 @@ uv run nrscan cache clear            # forget cached Yahoo data (~/.cache/nrscan
 uv run pytest                        # offline tests on recorded data
 ```
 
-The gear icon in the dashboard sets your account size and risk per trade (used for position sizing) and
-lets you run the technical plan even for a stock that missed the 70-point gate.
+The gear icon in the dashboard sets your account size and risk per trade (used for position sizing).
 
 ## What it does
 
@@ -93,7 +100,7 @@ lets you run the technical plan even for a stock that missed the 70-point gate.
    intrinsic models (10-year DCF and reverse DCF, justified price-to-book for banks, dividend discount,
    FFO multiple for REITs, cross-checks) blended into a bear / base / bull fair-value range.
 4. **The gate** — strictly above 70, decided in one place (`engine.py`).
-5. **Technical plan** for stocks past the gate: regime and setup, buy zone and ideal entry, stop below real
+5. **Technical plan** for every stock (below the gate it is information only): regime and setup, buy zone and ideal entry, stop below real
    structure, TP1–TP3 at real resistance, reward-to-risk, position size, what cancels the plan — or an
    explicit "wait" with the conditions that would trigger an entry.
 6. **Competitors** — the three most relevant listed rivals (same industry, size, "also watched",

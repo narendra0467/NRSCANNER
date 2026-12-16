@@ -80,8 +80,11 @@ def test_plain_report_matches_the_scan(offline):
 
     gated = offline("AMD", ["NVDA", "AVGO", "INTC"])
     assert not gated.target.fundamental.passed_gate
-    assert not gated.plain.passed and "No trade plan" in gated.plain.plan_title
-    assert not any(s.title.startswith("1. Buy") for s in gated.plain.plan_steps), "no buy price for a gated stock"
+    assert not gated.plain.passed and gated.plain.plan_title.startswith("Below our quality bar")
+    assert gated.plain.plan_tone != "positive" and not gated.plain.answer.startswith("Yes")
+    assert "did not pass our quality check" in gated.plain.plan_intro
+    entry = gated.target.entry                     # the entry price is shown whatever the score, and says so
+    assert entry.state == "below_bar" and entry.price and "does not recommend" in entry.status
     assert gated.verdict.winner and gated.verdict.winner in gated.plain.best_pick
 
     weak = offline("RIVN", ["GME"])
@@ -126,3 +129,67 @@ def test_pdf_endpoint(offline, monkeypatch, industries):
     refused = client.get("/api/report.pdf", params={"q": "SPY"})
     assert refused.status_code == 422 and refused.json()["code"] == "not_equity"
     assert client.get("/api/report.pdf").status_code == 422
+
+
+# ------------------------------------------------------------------------------------------ entry price
+def _with_plan(stock, **changes):
+    """A copy of ``stock`` whose trade plan has ``changes`` applied."""
+    copy = stock.model_copy(deep=True)
+    for key, value in changes.items():
+        setattr(copy.technical.plan, key, value)
+    return copy
+
+
+def test_entry_price_is_the_plans_own_when_there_is_a_buy(offline):
+    from nrscanner.report.plain import entry_price
+    stock = offline("MSFT", ["AAPL"]).target
+    plan, entry = stock.technical.plan, stock.entry
+    assert stock.fundamental.passed_gate and plan.has_entry
+    assert entry.state == "buy" and entry.tone == "positive" and entry.price == plan.entry
+    assert f"{plan.entry:,.2f}" in entry.headline and "scanner's plan" in entry.status
+    kinds = [r.kind for r in entry.rows]
+    assert kinds[:3] == ["buy", "stop", "target"] and f"{plan.stop:,.2f}" in entry.rows[1].price
+    assert entry_price(stock) == entry
+
+
+def test_entry_price_on_a_wait_shows_the_buyers_prices_and_why_not_today(offline):
+    from nrscanner.models import PriceLadder, PriceSignal, Target
+    from nrscanner.report.plain import entry_price
+    stock = offline("MSFT", ["AAPL"]).target
+    last = stock.company.price
+    ladder = PriceLadder(status="indicative", buy_low=last * 0.85, buy_high=last * 0.87, buy=last * 0.87,
+                         stop=last * 0.70, stop_pct=0.195, targets=[Target(label="TP1", price=last * 1.02, gain_pct=0.17)],
+                         note="Not a buy signal: the safety exit would sit 19% below the buy price.")
+    reclaim = PriceSignal(kind="reclaim", price=last * 1.3, label="its 50-day average")
+    waiting = _with_plan(stock, has_entry=False, action="wait", entry=None, stop=None, if_rises=None, ladder=ladder,
+                         wait_plain="The share price has been falling for some time.", signals=[reclaim])
+    entry = entry_price(waiting)
+    assert entry.state == "wait" and entry.tone == "neutral" and entry.price == ladder.buy
+    assert entry.status.startswith("The scanner itself says wait") and "19% below" in entry.status
+    assert [r.kind for r in entry.rows] == ["buy", "stop", "target", "signal"]
+    assert entry.rows[0].label == "Buy on a dip to" and "below today's" in entry.rows[0].note
+    assert entry.rows[-1].label == "Or wait for a close above" and "50-day average" in entry.rows[-1].note
+
+    no_ladder = _with_plan(waiting, ladder=None)
+    found = entry_price(no_ladder)
+    supports = [lv for lv in no_ladder.technical.levels if lv.kind == "support" and lv.price < last]
+    if supports:
+        assert found.headline.startswith("Possible entry near") and found.rows[0].kind == "support"
+    no_ladder.technical.levels = [lv for lv in no_ladder.technical.levels if lv.kind != "support"]
+    bare = entry_price(no_ladder)
+    assert bare.headline == "No entry price yet" and bare.price is None and "no sensible place" in bare.status
+    assert [r.kind for r in bare.rows] == ["signal"], "the way back in is still shown"
+
+
+def test_entry_price_below_the_bar_is_information_and_never_a_recorded_call(offline):
+    from nrscanner.report.plain import entry_price
+    from nrscanner.trust.ledger import Ledger
+    result = offline("MSFT", ["AAPL"])
+    below = result.target.model_copy(deep=True)
+    below.fundamental.passed_gate = False
+    entry = entry_price(below)
+    assert below.technical.plan.has_entry and entry.state == "below_bar" and entry.tone == "neutral"
+    assert entry.price == below.technical.plan.entry and "does not recommend" in entry.status
+    assert "information, not a buy" in entry.status
+    row = Ledger._row(below, result, "2026-12-15", "2026-12-15T21:00:00+00:00")
+    assert row[-4:] == (None, None, None, None), "a below-bar chart price is never written down as a buy call"

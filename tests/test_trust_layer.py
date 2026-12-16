@@ -575,11 +575,13 @@ def fmt_price(value, currency):
 
 
 def test_key_prices_are_left_out_when_there_is_no_chart_analysis(scan):
-    gated = scan("KO", [])                                         # below the pass mark: no technical analysis is run
-    assert gated.target.technical is None and gated.plain.levels == [] and gated.plain.levels_title == ""
+    gated = scan("KO", [])                                         # below the pass mark: chart prices, for information
+    assert not gated.target.fundamental.passed_gate and gated.target.technical is not None
+    assert gated.target.entry.state == "below_bar" and gated.plain.levels and gated.plain.levels_title
     wrong = {"MSFT": {"net_income": 1.4, "total_assets": 0.6}}
     blocked = scan("MSFT", [], official=Official(wrong))
     assert blocked.target.trust.blocking and blocked.plain.levels == [], "no prices on data that failed its checks"
+    assert blocked.target.entry.state == "none" and blocked.target.entry.rows == []
     assert render_pdf(gated)[:5] == b"%PDF-" and render_pdf(scan("NVDA", [], force_technicals=True))[:5] == b"%PDF-"
 
 

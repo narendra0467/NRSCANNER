@@ -33,7 +33,7 @@ from nrscanner.datatypes import CompanyData, IndustrySnapshot, MarketContext
 from nrscanner.errors import ScanFailure
 from nrscanner.facts import Facts
 from nrscanner.ownership import analyze_ownership
-from nrscanner.report.plain import build_plain_report
+from nrscanner.report.plain import build_plain_report, entry_price
 from nrscanner.models import (
     DataQuality,
     NewsItem,
@@ -307,25 +307,23 @@ def run_scan(query: str, *, settings: Optional[ScanSettings] = None,
             fundamental = fundamental.model_copy(update={"passed_gate": passed,
                                                          "gate_threshold": settings.gate_threshold})
 
+        # The chart plan runs for every stock, so every report can show an entry price. Below the bar it is
+        # information only: it never makes the company a pick, never counts in the ranking and is never
+        # written down as a call (verdict.decide and trust.ledger check the gate, not this status).
         technical = None
-        if fundamental.passed_gate or settings.force_technicals:
-            status = "analysed" if fundamental.passed_gate else "forced"
-            note = None if fundamental.passed_gate else (
-                f"Fundamental score {fundamental.score:.1f} is not above {settings.gate_threshold:.0f}; "
-                "technical analysis was run because you asked for it.")
-            tick("technicals", f"Building the trade plan for {company.symbol}…", 60 + 24 * (share + 0.7 / total))
-            try:
-                technical = technicals.analyze(company, market, settings=settings, fundamental=fundamental,
-                                               valuation=value, risk=risk, market_summary=market_summary)
-            except Exception as exc:  # noqa: BLE001
-                if strict:
-                    raise
-                log.exception("technical analysis failed for %s", company.symbol)
-                status, note = "unavailable", f"Technical analysis failed ({type(exc).__name__}); no trade plan."
-        else:
-            status = "gated"
-            note = (f"Fundamental score {fundamental.score:.1f} is not above {settings.gate_threshold:.0f} — "
-                    "no trade plan is produced for this stock.")
+        status = "analysed" if fundamental.passed_gate else "forced"
+        note = None if fundamental.passed_gate else (
+            f"Fundamental score {fundamental.score:.1f} is not above {settings.gate_threshold:.0f}: the chart prices "
+            "are shown for information only, not as a buy.")
+        tick("technicals", f"Building the trade plan for {company.symbol}…", 60 + 24 * (share + 0.7 / total))
+        try:
+            technical = technicals.analyze(company, market, settings=settings, fundamental=fundamental,
+                                           valuation=value, risk=risk, market_summary=market_summary)
+        except Exception as exc:  # noqa: BLE001
+            if strict:
+                raise
+            log.exception("technical analysis failed for %s", company.symbol)
+            status, note = "unavailable", f"Technical analysis failed ({type(exc).__name__}); no trade plan."
 
         chart = None
         try:
@@ -348,6 +346,13 @@ def run_scan(query: str, *, settings: Optional[ScanSettings] = None,
     live_facts = {s.company.symbol: facts[s.company.symbol] for s in stocks}
     comparison = verdict.compare(stocks, live_facts)
     final = verdict.decide(stocks, live_facts, market_summary, settings)
+    for stock in stocks:
+        try:
+            stock.entry = entry_price(stock)
+        except Exception:  # noqa: BLE001 - the entry box must never cost the user the scan
+            if strict:
+                raise
+            log.exception("entry price failed for %s", stock.company.symbol)
     lap("verdict")
 
     if len(stocks) - 1 < settings.peers and not peer_note:

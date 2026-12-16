@@ -131,10 +131,11 @@ def scan(state, query="AMD", **settings):
 def test_gate_is_strictly_above_threshold(wired):
     result = scan(wired)
     status = {s.company.symbol: s.technical_status for s in result.stocks}
-    assert status == {"AMD": "analysed", "NVDA": "analysed", "AVGO": "gated", "INTC": "gated"}
-    assert sorted(wired["analyzed"]) == ["AMD", "NVDA"]                  # exactly 70.0 does NOT pass
+    assert status == {"AMD": "analysed", "NVDA": "analysed", "AVGO": "forced", "INTC": "forced"}   # 70.0 does NOT pass
+    assert sorted(wired["analyzed"]) == ["AMD", "AVGO", "INTC", "NVDA"]  # chart prices for every stock
     by_symbol = {s.company.symbol: s for s in result.stocks}
-    assert by_symbol["AVGO"].technical is None and "not above 70" in by_symbol["AVGO"].technical_note
+    assert by_symbol["AVGO"].technical is not None and "not above 70" in by_symbol["AVGO"].technical_note
+    assert "information only" in by_symbol["AVGO"].technical_note
     assert by_symbol["AMD"].technical is not None and by_symbol["AMD"].technical_note is None
     # the engine overrides whatever the scoring module claimed about the gate
     for stock in result.stocks:
@@ -143,14 +144,21 @@ def test_gate_is_strictly_above_threshold(wired):
         assert stock.chart is not None                                   # charts exist even when gated
 
 
-def test_force_technicals_runs_everything_and_says_so(wired):
-    result = scan(wired, force_technicals=True)
-    status = {s.company.symbol: s.technical_status for s in result.stocks}
-    assert status == {"AMD": "analysed", "NVDA": "analysed", "AVGO": "forced", "INTC": "forced"}
-    assert len(wired["analyzed"]) == 4
-    forced = next(s for s in result.stocks if s.company.symbol == "INTC")
-    assert forced.technical is not None and "because you asked" in forced.technical_note
-    assert forced.fundamental.passed_gate is False
+def test_force_technicals_is_still_accepted_and_changes_nothing(wired):
+    plain, forced = scan(wired), scan(wired, force_technicals=True)
+    assert [s.technical_status for s in forced.stocks] == [s.technical_status for s in plain.stocks]
+    assert [s.verdict.rank for s in forced.stocks] == [s.verdict.rank for s in plain.stocks]
+    below = next(s for s in forced.stocks if s.company.symbol == "INTC")
+    assert below.technical is not None and below.fundamental.passed_gate is False
+
+
+def test_chart_prices_below_the_bar_do_not_change_the_ranking(wired):
+    from nrscanner.verdict.decide import TECH_GATED, technical_readiness
+    result = scan(wired)
+    for stock in result.stocks:
+        if not stock.fundamental.passed_gate:
+            assert technical_readiness(stock) == TECH_GATED          # as if no chart analysis had run
+    assert all(s.fundamental.passed_gate for s in result.stocks if s.verdict.rank <= 2)
 
 
 def test_custom_gate_threshold(wired):
@@ -264,6 +272,7 @@ def test_scan_endpoint_success_and_result_cache(client, wired):
     assert again.json() == first.json() and wired["analyzed"] == analysed
     forced = client.get("/api/scan", params={"q": "AMD", "force_technicals": "true"})   # different settings
     assert forced.json()["settings"]["force_technicals"] is True and len(wired["analyzed"]) > len(analysed)
+    assert forced.json()["target"]["entry"]["headline"]
 
 
 def test_scan_endpoint_clamps_settings(client):

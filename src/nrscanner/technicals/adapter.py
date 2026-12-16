@@ -31,6 +31,7 @@ from nrscanner.models import (
     Pillar,
     PositionSizing,
     PriceLadder,
+    PriceSignal,
     RisePlan,
     RiskReport,
     ScanSettings,
@@ -170,6 +171,28 @@ def plain_trigger(trigger: dict, money) -> str:
     if kind == "history":
         return "More trading history."
     return text
+
+
+def signals(triggers: list[dict], close: float, money) -> list[PriceSignal]:
+    """The wait conditions of the core plan that name a price, nearest to today's price first."""
+    out: list[PriceSignal] = []
+    for trigger in triggers:
+        level = finite(trigger.get("price"))
+        if not level or level <= 0:
+            continue
+        kind, text = str(trigger.get("kind") or ""), str(trigger.get("text") or "")
+        if kind == "reclaim":
+            label = "its 200-day average" if "200-day" in text else "its 50-day average"
+        elif kind in ("close_above", "breakout_confirmation"):
+            label = "a level where sellers have turned the price back before"
+        elif kind in ("pullback_to", "capitulation"):
+            label = "a level where buyers have stepped in before"
+        elif kind == "stabilisation":
+            label = "the high of the last trading day"
+        else:
+            label = ""
+        out.append(PriceSignal(kind=kind, price=float(level), label=label, text=plain_trigger(trigger, money)))
+    return sorted(out, key=lambda s: abs(s.price - close))
 
 
 FLAG_TEXT = {
@@ -444,6 +467,7 @@ def _plan(result: TechResult, company: CompanyData, settings: ScanSettings, extr
                                         and not ("risk-off" in t and "risk-off" in said)]
     plain_triggers = [plain_trigger(t, price_text) for t in core.triggers if t.get("text")]
     rise = _rise(result, currency)
+    waits_for = signals(core.triggers, result.close, price_text)
 
     atr = finite(result.cls.features.get("atr"))
     if core.entry_type == "limit_pullback" and core.entry and core.stop and atr and atr > 0 \
@@ -465,7 +489,7 @@ def _plan(result: TechResult, company: CompanyData, settings: ScanSettings, extr
                             "If it gets there, run the scan again."],
             management=[f"If the price does reach that zone, the plan would be to buy near {price_text(core.entry)} with a stop at "
                         f"{price_text(core.stop)} and targets {ladder}. Re-run the scan first: levels move."],
-            warnings=warnings, if_rises=rise,
+            warnings=warnings, if_rises=rise, signals=waits_for,
             ladder=price_ladder(core, "pending", f"Not an order yet: the buy zone is {fmt.pct(gap, 1)} below today's price. "
                                                  "These prices apply only if the share falls that far."))
 
@@ -491,7 +515,7 @@ def _plan(result: TechResult, company: CompanyData, settings: ScanSettings, extr
                          has_entry=False, currency=currency, last_price=result.close, rationale=rationale + extra_notes,
                          triggers=triggers, invalidation=list(core.invalidation), management=management,
                          warnings=warnings, triggers_plain=plain_triggers, wait_plain=PLAIN_WAIT.get(core.wait_reason or ""),
-                         ladder=ladder_model, if_rises=rise)
+                         ladder=ladder_model, if_rises=rise, signals=waits_for)
 
     risk = core.entry - core.stop
     targets: list[Target] = []
@@ -547,7 +571,7 @@ def _plan(result: TechResult, company: CompanyData, settings: ScanSettings, extr
         stop_basis=stop_basis, targets=targets, reward_risk=core.rr2 if core.rr2 is not None else core.rr1,
         position=position, horizon=horizon, rationale=rationale, triggers=[str(t.get("text")) for t in core.triggers if t.get("text")],
         invalidation=list(core.invalidation), management=list(core.management), warnings=warnings,
-        triggers_plain=plain_triggers, ladder=price_ladder(core, "live"), if_rises=rise,
+        triggers_plain=plain_triggers, ladder=price_ladder(core, "live"), if_rises=rise, signals=waits_for,
         evidence=list({"buy_limit_pullback": evidence.NEAR_PULLBACK, "buy_stop_breakout": evidence.BREAKOUT}.get(action, evidence.MARKET)))
 
 

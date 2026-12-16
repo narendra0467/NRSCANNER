@@ -15,6 +15,8 @@ from typing import Optional
 
 from nrscanner import fmt
 from nrscanner.models import (
+    EntryPrice,
+    EntryRow,
     FundamentalReport,
     Metric,
     PlainLevel,
@@ -302,7 +304,7 @@ def _plan(stock: StockAnalysis, result: ScanResult) -> tuple[str, str, str, list
     money = lambda v: fmt.price(v, ccy)      # noqa: E731
     forced = not f.passed_gate                # the chart plan was requested for a company below the bar
     passes = (f"{name} did not pass our quality check (it scored {f.score:.0f}; the bar is {f.gate_threshold:.0f}). "
-              "You asked to see the chart plan anyway." if forced else f"{name} passes the quality check")
+              "The chart prices are shown for information." if forced else f"{name} passes the quality check")
     borderline = bool(stock.trust and stock.trust.score_range and stock.trust.score_range.state == "borderline_pass")
     if not plan.has_entry:
         waits = (plan.triggers_plain or plan.triggers)[:3]
@@ -375,7 +377,7 @@ def _plan(stock: StockAnalysis, result: ScanResult) -> tuple[str, str, str, list
     label = {"buy_limit_pullback": "Buy on a small dip", "buy_stop_breakout": "Buy if the price breaks higher",
              "buy_now": "Buy at today's price"}.get(plan.action, "Buy")
     if forced:
-        return (f"Below our quality bar — chart plan shown at your request: {label.lower()}", "neutral",
+        return (f"Below our quality bar — chart prices for information: {label.lower()}", "neutral",
                 f"{passes} The chart does offer an entry, but the business did not earn it: treat this as information, "
                 "not a recommendation.", steps)
     if borderline:
@@ -466,6 +468,117 @@ def _key_prices(stock: StockAnalysis) -> tuple[str, str, str, list[PlainLevel]]:
                 "these levels move." + odds, "neutral", rows)
     return ("Prices to watch — not a buy signal", f"{ladder.note or ''} The list shows where support is, where a safety "
             "exit would have to go, and where sellers are likely to appear." + odds, "neutral", rows)
+
+
+# ------------------------------------------------------------------------------------- entry price
+BUY_WORDS = {"buy_limit_pullback": "buy on a small dip", "buy_stop_breakout": "buy if the price breaks higher",
+             "buy_now": "buy at today's price"}
+
+
+def entry_price(stock: StockAnalysis) -> EntryPrice:
+    """The entry price for one stock, whatever its score: the box at the top of every report.
+
+    A plan with an entry gives its own prices. A plan that says wait gives the prices a buyer would use at the
+    nearest support (its price ladder), and the status says why the scanner itself waits. Below the pass mark
+    the same prices are shown with the score beside them: information, not a buy. Data that failed a critical
+    check gets no prices at all. Adds no new numbers: everything comes from the trade plan."""
+    company, f = stock.company, stock.fundamental
+    name = company.symbol
+    plan = stock.technical.plan if stock.technical else None
+    ccy = plan.currency if plan else company.currency
+    money = lambda v: fmt.price(v, ccy)      # noqa: E731
+    if stock.trust is not None and stock.trust.blocking:
+        return EntryPrice(state="none", currency=ccy, headline="No entry price", tone="negative",
+                          status="The data for this company failed a basic check, so no prices are given.")
+    if plan is None:
+        return EntryPrice(state="none", currency=ccy, headline="No entry price",
+                          status="The price chart could not be analysed this time. Run the scan again later.")
+    last = company.price or plan.last_price
+    passed = f.passed_gate
+    rows: list[EntryRow] = []
+
+    def gap(level: float) -> float:
+        return level / last - 1.0 if last else 0.0
+
+    def vs_today(level: float) -> str:
+        if not last:
+            return ""
+        g = gap(level)
+        return "at today's price" if abs(g) < 0.002 else f"{_pct(g, 1)} {'above' if g > 0 else 'below'} today's {money(last)}"
+
+    def add_prices(entry: float, low, high, stop: float, stop_pct, target) -> None:
+        g = gap(entry)
+        label = "Buy if it rises to" if g > 0.002 else "Buy on a dip to" if g < -0.002 else "Buy at about"
+        zone = f"Buy zone {money(low)} – {money(high)}; " if low and high and high / low - 1.0 >= 0.002 else ""
+        rows.append(EntryRow(kind="buy", label=label, price=money(entry), note=_sentence(zone + vs_today(entry))))
+        rows.append(EntryRow(kind="stop", label="Stop-loss", price=money(stop),
+                             note=f"Sell if it falls to this: {_pct(stop_pct, 1)} below the entry."))
+        if target is not None and target.price:
+            rows.append(EntryRow(kind="target", label="First target", price=money(target.price),
+                                 note=f"{_pct(target.gain_pct, 1)} above the entry. Sell a third of the shares here."))
+
+    def add_other_way() -> None:
+        rise = plan.if_rises
+        if rise is not None and rise.trigger:
+            rows.append(EntryRow(kind="signal", label="Or, if it rises first", price=money(rise.trigger),
+                                 note=f"Buy after a daily close above this ({vs_today(rise.trigger)}), at about "
+                                      f"{money(rise.entry)}, with a stop-loss at {money(rise.stop)}."))
+            return
+        above = [sig for sig in plan.signals if last and sig.price > last * 1.002]
+        if above:
+            sig = above[0]
+            what = f"{sig.label[0].upper()}{sig.label[1:]}, " if sig.label else ""
+            rows.append(EntryRow(kind="signal", label="Or wait for a close above", price=money(sig.price),
+                                 note=f"{what}{vs_today(sig.price)}. Scan again once it closes above this: the "
+                                      "scanner then works out a fresh plan."))
+
+    below = (f"{name} scored {f.score:.0f}, below our pass mark of {f.gate_threshold:.0f}, so the scanner does not "
+             "recommend buying it. These prices come from the chart alone: information, not a buy.")
+    ladder = plan.ladder
+    if plan.has_entry and plan.entry and plan.stop:
+        add_prices(plan.entry, plan.entry_zone_low, plan.entry_zone_high, plan.stop, plan.stop_pct,
+                   plan.targets[0] if plan.targets else None)
+        if plan.action == "buy_limit_pullback":
+            add_other_way()
+        if passed:
+            narrow = bool(stock.trust and stock.trust.score_range and stock.trust.score_range.state == "borderline_pass")
+            status = (f"This is the scanner's plan for {name}: {BUY_WORDS.get(plan.action, 'buy')}. "
+                      + ("It only just passes the quality check, so keep the amount small. " if narrow else "")
+                      + "The full steps are further down.")
+        else:
+            status = below
+        return EntryPrice(state="buy" if passed else "below_bar", headline=f"Entry price {money(plan.entry)}",
+                          price=plan.entry, currency=ccy, status=status,
+                          tone="positive" if passed else "neutral", rows=rows)
+
+    why_wait = " ".join(part for part in (plan.wait_plain, ladder.note if ladder else None) if part)
+    if ladder is not None and ladder.buy and ladder.stop:
+        add_prices(ladder.buy, ladder.buy_low, ladder.buy_high, ladder.stop, ladder.stop_pct,
+                   ladder.targets[0] if ladder.targets else None)
+        add_other_way()
+        status = (f"The scanner itself says wait, so this is not an order today. {why_wait}" if passed
+                  else f"{below} The chart also says wait. {why_wait}")
+        return EntryPrice(state="wait" if passed else "below_bar", headline=f"Entry price {money(ladder.buy)}",
+                          price=ladder.buy, currency=ccy, status=status.strip(), tone="neutral", rows=rows)
+
+    # No price ladder: no solid support below today's price to hang a buy order and a stop-loss on.
+    supports = sorted((lv for lv in stock.technical.levels if lv.kind == "support" and last and lv.price < last),
+                      key=lambda lv: -lv.price)
+    if supports:
+        level = supports[0]
+        rows.append(EntryRow(kind="support", label="Nearest support", price=money(level.price),
+                             note=_sentence(f"{vs_today(level.price)}; buyers have stepped in around here before")))
+        headline, price = f"Possible entry near {money(level.price)}", level.price
+        missing = ("There is no full plan: the support below is too weak to put a stop-loss and profit targets "
+                   "around, so treat this price as a rough guide.")
+    else:
+        headline, price = "No entry price yet", None
+        missing = ("The share is below every price where buyers have stepped in before, so there is no sensible "
+                   "place for a buy order or a stop-loss yet.")
+    add_other_way()
+    status = (f"The scanner itself says wait. {plan.wait_plain or ''} {missing}" if passed else f"{below} {missing}")
+    return EntryPrice(state="wait" if passed else "below_bar", headline=headline, price=price, currency=ccy,
+                      status=" ".join(status.split()), tone="neutral", rows=rows)
 
 
 def _whole(amount: Optional[float], currency: str) -> str:

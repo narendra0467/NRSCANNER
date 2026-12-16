@@ -239,8 +239,9 @@ def test_full_scan_offline(monkeypatch, industries):
     assert [s.company.symbol for s in result.stocks] == ["AMD", "NVDA", "AVGO", "INTC"]
     assert result.target.company.is_target and all(s.company.peer_reason for s in result.peers)
     for stock in result.stocks:
-        gated = not stock.fundamental.passed_gate
-        assert (stock.technical is None) == gated and stock.technical_status == ("gated" if gated else "analysed")
+        below = not stock.fundamental.passed_gate                # chart prices for every stock, whatever its score
+        assert stock.technical is not None and stock.technical_status == ("forced" if below else "analysed")
+        assert stock.entry is not None and (stock.entry.state == "below_bar") == below
         assert stock.chart is not None and stock.verdict.rank in (1, 2, 3, 4) and stock.verdict.rating_label
     ranks = sorted(s.verdict.rank for s in result.stocks)
     assert ranks == [1, 2, 3, 4]
