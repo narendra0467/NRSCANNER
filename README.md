@@ -22,11 +22,12 @@ You need an internet connection. Nothing needs administrator rights.
 **0. Get the code** (skip this if you already have the folder):
 
 ```bash
-git clone -b nrscanner https://github.com/narendra0467/stock_scanner.git NRSTOCKSCANNER
+git clone https://github.com/narendra0467/NRSCANNER.git NRSTOCKSCANNER
 cd NRSTOCKSCANNER
 ```
 
-The scanner lives on the `nrscanner` branch. The repository's `main` branch is an older, different project.
+The scanner's code is on the `main` branch of `github.com/narendra0467/NRSCANNER`. (It used to live on the
+`nrscanner` branch of `narendra0467/stock_scanner`, whose `main` is an older, different project.)
 
 Run every command below **inside that folder**: the one that holds `pyproject.toml` and `src/nrscanner`.
 
@@ -119,7 +120,8 @@ tests, but have not yet been tried on a real Windows or Linux computer.
 
 ### Notes for an AI agent
 
-- Work in the repository root, on the `nrscanner` branch. Use the commands above as written; do not use `sudo`.
+- Work in the repository root, on the `main` branch of NRSCANNER. Use the commands above as written; do not use
+  `sudo`.
 - If `uv run nrscan shortcut` says an existing app "is not this scanner's shortcut", do not delete it: ask the
   person what to do.
 - Do not start the scanner with `--host 0.0.0.0` or put it on the internet unless the person asks; it is
@@ -161,8 +163,8 @@ The scanner is a Python program that has to keep running to answer each search, 
 Python. [Render](https://render.com)'s free plan does, and this repository is set up for it (`render.yaml`).
 Netlify cannot run it: it serves ready-made pages and short JavaScript functions.
 
-The code is on the `nrscanner` branch of `github.com/narendra0467/stock_scanner`, which is a public repository.
-Your saved data (portfolio, watchlists, track record) must not go there, so it gets a private repository of its own.
+The code is on the `main` branch of `github.com/narendra0467/NRSCANNER`. Your saved data (portfolio,
+watchlists, track record) must never go into the code repository, so it gets a private repository of its own.
 
 1. **A private place for your saved data.** On github.com: **New repository** → name it `my-scanner-data` →
    **Private** → tick **Add a README file** → Create.
@@ -170,15 +172,15 @@ Your saved data (portfolio, watchlists, track record) must not go there, so it g
    Repository access: *Only select repositories* → `my-scanner-data` → Permissions: **Contents: Read and write** →
    Generate. Copy it.
 3. **Start it on Render.** Open
-   <https://render.com/deploy?repo=https://github.com/narendra0467/stock_scanner/tree/nrscanner>, sign in with
-   GitHub and let Render see the `stock_scanner` repository. (Or in Render: **New → Blueprint** → that repository →
-   branch `nrscanner`.) Render asks for three values:
+   <https://render.com/deploy?repo=https://github.com/narendra0467/NRSCANNER>, sign in with GitHub and let
+   Render see the `NRSCANNER` repository. (Or in Render: **New → Blueprint** → that repository → branch
+   `main`.) Render asks for three values:
    - `NRSCANNER_PASSCODE` — what you will type on your phone to open the scanner (8+ digits or characters);
    - `NRSCANNER_BACKUP_REPO` — `narendra0467/my-scanner-data`;
    - `NRSCANNER_BACKUP_TOKEN` — the token from step 2.
 4. Open the `https://….onrender.com` address it gives you on any device and enter the passcode once.
 
-Every `git push` to the `nrscanner` branch redeploys it. Your saved data is copied every 30 seconds to the
+Every `git push` to `main` redeploys it. Your saved data is copied every 30 seconds to the
 private repository and restored when the server wakes, because the free server forgets everything when it
 sleeps (after 15 minutes without visitors; the next visit takes about a minute). `GET /api/backup` shows when
 it last saved, or why it did not: a public repository is refused. The online copy keeps its own data, separate

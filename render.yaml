@@ -1,12 +1,12 @@
 # Render blueprint — free hosting for NR Stock Scanner.
-# In Render: New → Blueprint → pick this repository and the nrscanner branch. Render then asks for the three
+# In Render: New → Blueprint → pick this repository (narendra0467/NRSCANNER) and its main branch. Render then asks for the three
 # values marked "sync: false".
 services:
   - type: web
     name: nr-stock-scanner
     runtime: python
     plan: free
-    branch: nrscanner
+    branch: main
     autoDeploy: true
     buildCommand: >-
       pip install uv &&
